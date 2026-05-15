@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>QC Time Keeper</title>
+
+  <style>
+    body{
+      font-family: Arial, sans-serif;
+      background:#111827;
+      color:white;
+      margin:0;
+      padding:20px;
+    }
+
+    h1{
+      text-align:center;
+      margin-bottom:20px;
+    }
+
+    .form{
+      background:#1f2937;
+      padding:15px;
+      border-radius:12px;
+      margin-bottom:20px;
+      display:grid;
+      gap:10px;
+    }
+
+    input,button{
+      padding:12px;
+      border:none;
+      border-radius:8px;
+      font-size:16px;
+    }
+
+    button{
+      background:#2563eb;
+      color:white;
+      font-weight:bold;
+      cursor:pointer;
+    }
+
+    .group-container{
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(280px,1fr));
+      gap:15px;
+    }
+
+    .card{
+      background:#1f2937;
+      padding:15px;
+      border-radius:14px;
+      border-left:8px solid #22c55e;
+    }
+
+    .warning{
+      border-left:8px solid orange;
+    }
+
+    .danger{
+      border-left:8px solid red;
+      animation:blink 1s infinite;
+    }
+
+    @keyframes blink{
+      50%{
+        opacity:0.6;
+      }
+    }
+
+    .title{
+      font-size:20px;
+      font-weight:bold;
+      margin-bottom:10px;
+    }
+
+    .time{
+      margin:6px 0;
+    }
+
+    .countdown{
+      font-size:22px;
+      margin-top:12px;
+      font-weight:bold;
+    }
+
+    .status{
+      margin-top:10px;
+      padding:6px 10px;
+      display:inline-block;
+      border-radius:8px;
+      background:#374151;
+    }
+  </style>
+</head>
+<body>
+
+<h1>QC OUTGOING TIME KEEPER</h1>
+
+<div class="form">
+  <input type="text" id="groupName" placeholder="Nama Grup">
+
+  <label>Waktu Mulai Produksi</label>
+  <input type="time" id="startTime">
+
+  <label>Waktu Target Selesai</label>
+  <input type="time" id="endTime">
+
+  <button onclick="addGroup()">
+    TAMBAH GROUP
+  </button>
+</div>
+
+<div class="group-container" id="groupContainer"></div>
+
+<audio id="alarmSound">
+  <source src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg" type="audio/ogg">
+</audio>
+
+<script>
+
+let groups = [];
+
+function addGroup(){
+
+  const name = document.getElementById("groupName").value;
+  const start = document.getElementById("startTime").value;
+  const end = document.getElementById("endTime").value;
+
+  if(!name || !start || !end){
+    alert("Lengkapi data");
+    return;
+  }
+
+  const today = new Date().toISOString().split("T")[0];
+
+  const startDate = new Date(`${today}T${start}`);
+  const endDate = new Date(`${today}T${end}`);
+
+  const duration = endDate - startDate;
+
+  const inspection1 = new Date(startDate.getTime() + duration/4);
+  const inspection2 = new Date(startDate.getTime() + duration/2);
+  const inspection3 = new Date(startDate.getTime() + duration*3/4);
+
+  groups.push({
+    name,
+    start,
+    end,
+    inspections:[
+      inspection1,
+      inspection2,
+      inspection3
+    ],
+    alarmsTriggered:[false,false,false]
+  });
+
+  renderGroups();
+}
+
+function formatTime(date){
+  return date.toLocaleTimeString([],{
+    hour:'2-digit',
+    minute:'2-digit'
+  });
+}
+
+function renderGroups(){
+
+  const container = document.getElementById("groupContainer");
+
+  container.innerHTML = "";
+
+  groups.forEach((group,index)=>{
+
+    const now = new Date();
+
+    let nextInspection = null;
+
+    for(let i=0;i<group.inspections.length;i++){
+      if(now < group.inspections[i]){
+        nextInspection = group.inspections[i];
+        break;
+      }
+    }
+
+    let countdown = "SELESAI";
+
+    let className = "card";
+
+    if(nextInspection){
+
+      const diff = nextInspection - now;
+
+      const minutes = Math.floor(diff/1000/60);
+      const seconds = Math.floor((diff/1000)%60);
+
+      countdown = `${minutes}m ${seconds}s`;
+
+      if(minutes <= 10){
+        className = "card warning";
+      }
+
+      if(minutes <= 2){
+        className = "card danger";
+      }
+    }
+
+    container.innerHTML += `
+      <div class="${className}">
+        <div class="title">${group.name}</div>
+
+        <div class="time">Start : ${group.start}</div>
+        <div class="time">Finish : ${group.end}</div>
+
+        <hr>
+
+        <div class="time">
+          Inspeksi 1 : ${formatTime(group.inspections[0])}
+        </div>
+
+        <div class="time">
+          Inspeksi 2 : ${formatTime(group.inspections[1])}
+        </div>
+
+        <div class="time">
+          Inspeksi 3 : ${formatTime(group.inspections[2])}
+        </div>
+
+        <div class="countdown">
+          ${countdown}
+        </div>
+
+        <div class="status">
+          MONITORING ACTIVE
+        </div>
+      </div>
+    `;
+  });
+}
+
+function checkAlarms(){
+
+  const now = new Date();
+
+  groups.forEach(group=>{
+
+    group.inspections.forEach((inspection,index)=>{
+
+      const diff = Math.abs(now - inspection);
+
+      if(
+        diff < 1000 &&
+        !group.alarmsTriggered[index]
+      ){
+
+        document.getElementById("alarmSound").play();
+
+        if(navigator.vibrate){
+          navigator.vibrate([500,300,500]);
+        }
+
+        alert(
+          `${group.name}\nInspeksi ${index+1} telah tiba`
+        );
+
+        if(Notification.permission === "granted"){
+          new Notification(
+            `${group.name}`,
+            {
+              body:`Inspeksi ${index+1} telah tiba`
+            }
+          );
+        }
+
+        group.alarmsTriggered[index] = true;
+      });
+
+  });
+
+}
+
+setInterval(()=>{
+  renderGroups();
+  checkAlarms();
+},1000);
+
+if(Notification.permission !== "granted"){
+  Notification.requestPermission();
+}
+
+</script>
+
+</body>
+</html>
